@@ -10,7 +10,12 @@ namespace CUE4Parse.FileProvider.Vfs
 {
     public class FileProviderDictionary : IReadOnlyDictionary<string, GameFile>
     {
-        private readonly ConcurrentBag<KeyValuePair<long, IReadOnlyDictionary<string, GameFile>>> _indicesBag = [];
+        // Univex: in the order they are looked through. Archives with the same priority go by their path, the last one first, as the
+        // engine does; the order they were mounted in (several at once) would pick another version of a patched file every time.
+        private readonly object _indicesLock = new();
+        private (long Order, string Path, IReadOnlyDictionary<string, GameFile> Files)[] _indices = [];
+        private static int Compare(long orderA, string pathA, long orderB, string pathB) => orderA != orderB ? orderB.CompareTo(orderA) : StringComparer.OrdinalIgnoreCase.Compare(pathB, pathA);
+        private static bool IsBefore(GameFile a, GameFile b) => a is VfsEntry x && b is VfsEntry y && Compare(x.Vfs.ReadOrder, x.Vfs.Path, y.Vfs.ReadOrder, y.Vfs.Path) < 0;
 
         private ConcurrentDictionary<FPackageId, GameFile>? _byId;
         private ConcurrentDictionary<FPackageId, GameFile>? _optionalById;
@@ -128,7 +133,7 @@ namespace CUE4Parse.FileProvider.Vfs
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddFiles(IReadOnlyDictionary<string, GameFile> newFiles, long readOrder = 0,
             IReadOnlyDictionary<FPackageId, GameFile>? packageFiles = null,
-            IReadOnlyDictionary<FPackageId, GameFile>? optionalSegmentPackageFiles = null)
+            IReadOnlyDictionary<FPackageId, GameFile>? optionalSegmentPackageFiles = null, string archive = "")
         {
             if (packageFiles is null)
             {
@@ -139,7 +144,7 @@ namespace CUE4Parse.FileProvider.Vfs
                     // only load the normal package in this dict for later use by IoPackage.ImportedPackages
                     if (file is FIoStoreEntry { IsPackageData: true, IsOptionalPackage: false } ioEntry)
                     {
-                        AddPackage(packageIndex ??= GetPackageIndex(), ioEntry.ChunkId.AsPackageId(), file, readOrder);
+                        (packageIndex ??= GetPackageIndex()).AddOrUpdate(ioEntry.ChunkId.AsPackageId(), file, (_, had) => IsBefore(had, file) ? had : file);
                     }
                 }
             }
@@ -147,30 +152,23 @@ namespace CUE4Parse.FileProvider.Vfs
             {
                 var packageIndex = GetPackageIndex();
                 foreach (var (packageId, file) in packageFiles)
-                    AddPackage(packageIndex, packageId, file, readOrder);
+                    packageIndex.AddOrUpdate(packageId, file, (_, had) => IsBefore(had, file) ? had : file);
             }
 
-            _indicesBag.Add(new KeyValuePair<long, IReadOnlyDictionary<string, GameFile>>(readOrder, newFiles));
+            lock (_indicesLock)
+            {
+                var at = 0;
+                while (at < _indices.Length && Compare(_indices[at].Order, _indices[at].Path, readOrder, archive) <= 0) at++;
+                Volatile.Write(ref _indices, [.. _indices[..at], (readOrder, archive, newFiles), .. _indices[at..]]);
+            }
             Interlocked.Add(ref _count, CountVisible(newFiles));
 
             if (optionalSegmentPackageFiles is { Count: > 0 })
             {
                 var optionalSegmentIndex = GetOptionalSegmentPackageIndex();
                 foreach (var (packageId, file) in optionalSegmentPackageFiles)
-                    AddPackage(optionalSegmentIndex, packageId, file, readOrder);
+                    optionalSegmentIndex.AddOrUpdate(packageId, file, (_, had) => IsBefore(had, file) ? had : file);
             }
-        }
-
-        /// <summary>
-        /// Indexes a package by id, keeping the one from the archive with the highest read order,
-        /// the same archive a lookup by path picks, whatever order the archives are mounted in.
-        /// </summary>
-        private static void AddPackage(ConcurrentDictionary<FPackageId, GameFile> packageIndex, FPackageId packageId, GameFile file, long readOrder)
-        {
-            packageIndex.AddOrUpdate(packageId,
-                static (_, arg) => arg.File,
-                static (_, existing, arg) => existing is VfsEntry { Vfs.ReadOrder: var existingReadOrder } && existingReadOrder > arg.ReadOrder ? existing : arg.File,
-                (File: file, ReadOrder: readOrder));
         }
 
         /// <summary>
@@ -185,7 +183,7 @@ namespace CUE4Parse.FileProvider.Vfs
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Clear()
         {
-            _indicesBag.Clear();
+            lock (_indicesLock) _indices = [];
             Volatile.Read(ref _byId)?.Clear();
             Volatile.Read(ref _optionalById)?.Clear();
             Interlocked.Exchange(ref _count, 0);
@@ -194,15 +192,15 @@ namespace CUE4Parse.FileProvider.Vfs
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool ContainsKey(string key)
         {
-            return _indicesBag.Any(files => files.Value.ContainsKey(key));
+            return _indices.Any(files => files.Files.ContainsKey(key));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool TryGetValue(string key, [MaybeNullWhen(false)] out GameFile value)
         {
-            foreach (var files in _indicesBag.OrderByDescending(kvp => kvp.Key))
+            foreach (var files in _indices)
             {
-                if (files.Value.TryGetValue(key, out value))
+                if (files.Files.TryGetValue(key, out value))
                     return true;
             }
 
@@ -214,9 +212,9 @@ namespace CUE4Parse.FileProvider.Vfs
         public bool TryGetValues(string key, out List<GameFile> values)
         {
             values = [];
-            foreach (var files in _indicesBag.OrderByDescending(kvp => kvp.Key))
+            foreach (var files in _indices)
             {
-                if (files.Value.TryGetValue(key, out var value))
+                if (files.Files.TryGetValue(key, out var value))
                 {
                     values.Add(value);
                 }
@@ -229,7 +227,7 @@ namespace CUE4Parse.FileProvider.Vfs
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public IEnumerator<KeyValuePair<string, GameFile>> GetEnumerator()
         {
-            return (from index in _indicesBag.OrderByDescending(kvp => kvp.Key) from entry in index.Value where !entry.Value.IsHidden select entry).GetEnumerator();
+            return (from index in _indices from entry in index.Files where !entry.Value.IsHidden select entry).GetEnumerator();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -248,7 +246,7 @@ namespace CUE4Parse.FileProvider.Vfs
 
             public IEnumerator<string> GetEnumerator()
             {
-                return (from index in _orig._indicesBag.OrderByDescending(kvp => kvp.Key) from entry in index.Value where !entry.Value.IsHidden select entry.Key).GetEnumerator();
+                return (from index in _orig._indices from entry in index.Files where !entry.Value.IsHidden select entry.Key).GetEnumerator();
             }
 
             IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -265,7 +263,7 @@ namespace CUE4Parse.FileProvider.Vfs
 
             public IEnumerator<GameFile> GetEnumerator()
             {
-                return (from index in _orig._indicesBag.OrderByDescending(kvp => kvp.Key) from value in index.Value.Values where !value.IsHidden select value).GetEnumerator();
+                return (from index in _orig._indices from value in index.Files.Values where !value.IsHidden select value).GetEnumerator();
             }
 
             IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

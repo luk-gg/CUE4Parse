@@ -12,6 +12,12 @@ public class Struct
     public Dictionary<int, PropertyInfo> Properties;
     public int PropertyCount;
 
+    // Univex: what a file needed that the mapping only guesses ("?Type.Property") or doesn't have ("!Type"). Set it before
+    // reading a file, on the same thread.
+    [ThreadStatic] public static HashSet<string>? Doubts;
+    /// <summary>The parent is a guess.</summary>
+    public string? Doubt;
+
     public Struct(TypeMappings? context, string name, int propertyCount)
     {
         Context = context;
@@ -38,11 +44,19 @@ public class Struct
     {
         if (!Properties.TryGetValue(i, out info))
         {
-            return i >= PropertyCount && Super.Value != null &&
-                   Super.Value.TryGetValue(i - PropertyCount, out info);
+            if (i < PropertyCount || Super.Value == null || !Super.Value.TryGetValue(i - PropertyCount, out info)) return false;
+            if (Doubt != null) Doubts?.Add(Doubt);
         }
 
         return true;
+    }
+
+    /// <summary>Univex: when a property isn't known, the type to blame: the first parent that is missing, or else the last one.</summary>
+    public string Lacking()
+    {
+        var last = this;
+        while (last.Super?.Value is { } above) last = above;
+        return last.SuperType ?? last.Name;
     }
 
     public int CountProperties(bool includeSuper)
@@ -78,6 +92,7 @@ public class SerializedStruct : Struct
                         return scriptStruct;
                     }
 
+                    SuperType = superStruct.Name;
                     Log.Warning("Missing prop mappings for type {0}", superStruct.Name);
                     return null;
                 }
@@ -106,6 +121,8 @@ public class PropertyInfo : ICloneable
     public string Name;
     public int? ArraySize;
     public PropertyType MappingType;
+    /// <summary>Univex: its type is a guess or unknown.</summary>
+    public string? Doubt;
 
     public PropertyInfo(int index, string name, PropertyType mappingType, int? arraySize = null)
     {

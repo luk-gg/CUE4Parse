@@ -362,6 +362,7 @@ public class UObject : AbstractPropertyHolder
 
         if (propMappings == null)
         {
+            Struct.Doubts?.Add("!" + type);
             throw new ParserException(Ar, "Missing prop mappings for type " + type);
         }
 
@@ -374,16 +375,19 @@ public class UObject : AbstractPropertyHolder
             {
                 if (propMappings.TryGetValue(val, out var propertyInfo))
                 {
+                    if (propertyInfo.Doubt != null) Struct.Doubts?.Add(propertyInfo.Doubt);
                     var tag = new FPropertyTag(Ar, propertyInfo, ReadType.NORMAL);
                     if (tag.Tag != null)
                         properties.Add(tag);
                     else
                     {
+                        if (propertyInfo.MappingType.Type == "Unknown") Struct.Doubts?.Add($"!{type}.{propertyInfo.Name}");
                         throw new ParserException(Ar, $"{type}: Failed to serialize property {propertyInfo.MappingType.Type} {propertyInfo.Name}. Can't proceed with serialization (Serialized {properties.Count} properties until now)");
                     }
                 }
                 else
                 {
+                    Struct.Doubts?.Add("!" + propMappings.Lacking());
                     throw new ParserException(Ar, $"{type}: Unknown property with value {val}. Can't proceed with serialization (Serialized {properties.Count} properties until now)");
                 }
             }

@@ -43,6 +43,10 @@ public class FInstancedPropertyBag : IUStruct
 {
     public FPropertyBagPropertyDesc[] PropertyDescs = [];
     public int SerialSize;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public float? FloatValue;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public object? Value; // the only value: a number, a vector's numbers (none when they are all 0) or an object
 
     public FInstancedPropertyBag(FAssetArchive Ar)
     {
@@ -71,7 +75,33 @@ public class FInstancedPropertyBag : IUStruct
         // BagStruct = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs(PropertyDescs));
         // and then read as FStructFallback
 
-        Ar.Position += SerialSize;
+        var end = Ar.Position + SerialSize;
+        if (PropertyDescs.Length == 1 && SerialSize >= 3) ReadOnly(Ar, end);
+        Ar.Position = end;
+    }
+
+    // One unversioned property: its header (0x0300, or 0x0380 and a mask byte when it's all zeroes), then the value
+    private void ReadOnly(FAssetArchive Ar, long end)
+    {
+        var header = Ar.Read<ushort>();
+        var zero = header == 0x0380 && SerialSize == 3;
+        if (!zero && header != 0x0300) return;
+        var type = PropertyDescs[0].ValueType;
+        var size = end - Ar.Position;
+        if (PropertyDescs[0].ContainerTypes.Types is { Length: > 0 })
+        {
+            // A list of vectors: how many, then their numbers
+            if (zero || type != EPropertyBagPropertyType.Struct) return;
+            var count = Ar.Read<int>();
+            if (count > 0 && size - 4 == count * 16L)
+                Value = Ar.ReadArray(count, () => Ar.ReadArray<double>(2));
+        }
+        else if (type == EPropertyBagPropertyType.Float && (zero || size == 4))
+            Value = FloatValue = zero ? 0f : Ar.Read<float>();
+        else if (type == EPropertyBagPropertyType.Struct && (zero || size is 16 or 24))
+            Value = zero ? new double[0] : Ar.ReadArray<double>((int) (size / 8));
+        else if (type is EPropertyBagPropertyType.Object or EPropertyBagPropertyType.SoftObject && size == 4)
+            Value = new FPackageIndex(Ar);
     }
 
     public enum EVersion : byte

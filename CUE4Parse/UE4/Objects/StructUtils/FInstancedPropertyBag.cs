@@ -123,7 +123,7 @@ public struct FPropertyBagPropertyDesc
     public EPropertyBagContainerType ContainerType;
     public EPropertyFlags PropertyFlags;
     public FPropertyBagContainerTypes ContainerTypes;
-    public FPropertyBagPropertyDescMetaData[]? MetaData;
+    public FPropertyBagPropertyDescMetaData[] MetaData = [];
     public FPackageIndex? MetaClass;
     public EPropertyBagPropertyType KeyType;
     public FPackageIndex? KeyTypeObject;

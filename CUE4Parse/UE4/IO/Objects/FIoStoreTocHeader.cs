@@ -69,9 +69,9 @@ public class FIoStoreTocHeader
     public uint ChunkIdsSize;
     public uint ChunkMetaDataSize;
     public uint SourceHashesSize;
-    private readonly ulong[] _reserved9;
+    private readonly ulong[]? _reserved9;
 
-    internal ulong[] CustomGameData;
+    internal ulong[]? CustomGameData;
 
     public const uint EncryptedTocSectionIVCount = 2;
     public const uint RuntimeBlockIVIdx = 0;
@@ -108,7 +108,7 @@ public class FIoStoreTocHeader
         TocChunkPerfectHashSeedsCount = Ar.Read<uint>();
         PartitionSize = Ar.Read<ulong>();
         TocChunksWithoutPerfectHashCount = Ar.Read<uint>();
-        if (Ar.Game < GAME_UE6_0)
+        if (Ar.Game < GAME_UE6_0 && Version < EIoStoreTocVersion.ContainerEncryptionMethod)
         {
             Ar.Position += sizeof(uint); // _reserved7
             CustomGameData = Ar.ReadArray<ulong>(5); // _reserved8

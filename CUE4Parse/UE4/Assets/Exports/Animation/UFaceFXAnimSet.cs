@@ -1,6 +1,5 @@
 using CUE4Parse.GameTypes.Borderlands4.Assets.Objects;
 using CUE4Parse.UE4.Assets.Readers;
-using CUE4Parse.UE4.Versions;
 using Newtonsoft.Json;
 
 namespace CUE4Parse.UE4.Assets.Exports.Animation;
@@ -18,7 +17,7 @@ public class UFaceFXAnimSet : UObject
         if (Ar.Game is GAME_Borderlands4)
         {
             FaceFXAnimDataList = GetOrDefault<GbxFaceFXAnimData[]>(nameof(FaceFXAnimDataList)) ?? [];
-            AnimBuffer = GetOrDefault<byte[]>(nameof(AnimBuffer));
+            AnimBuffer = GetOrDefault<byte[]>(nameof(AnimBuffer), []);
             return;
         }
 

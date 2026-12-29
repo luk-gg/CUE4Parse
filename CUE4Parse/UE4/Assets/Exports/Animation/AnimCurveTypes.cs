@@ -1,58 +1,62 @@
-﻿using CUE4Parse.UE4.Assets.Objects;
+using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Assets.Utils;
 using CUE4Parse.UE4.Objects.Engine.Curves;
 using CUE4Parse.UE4.Objects.UObject;
 
-namespace CUE4Parse.UE4.Assets.Exports.Animation
+namespace CUE4Parse.UE4.Assets.Exports.Animation;
+
+public enum EAnimAssetCurveFlags
 {
-    public enum EAnimAssetCurveFlags
+    AACF_NONE = 0,
+    AACF_Editable = 0x00000004,
+    AACF_Metadata = 0x00000010,
+}
+
+[StructFallback]
+public class FAnimCurveBase
+{
+    public FName CurveName;
+    public int CurveTypeFlags; // Should be editor only
+
+    public FAnimCurveBase() { }
+
+    public FAnimCurveBase(FStructFallback data)
     {
-        AACF_NONE = 0,
-        AACF_Editable = 0x00000004,
-        AACF_Metadata = 0x00000010,
+        CurveName = data.GetOrDefault<FName>(nameof(CurveName));
+        CurveTypeFlags = data.GetOrDefault<int>(nameof(CurveTypeFlags));
+    }
+}
+
+[StructFallback]
+public class FFloatCurve : FAnimCurveBase
+{
+    public FRichCurve FloatCurve;
+
+    public FFloatCurve() : this(new FRichCurve()) { }
+
+    public FFloatCurve(FRichCurve curve)
+    {
+        FloatCurve = curve;
     }
 
-    [StructFallback]
-    public class FAnimCurveBase
+    public FFloatCurve(FStructFallback data) : base(data)
     {
-        public FName CurveName;
-        public int CurveTypeFlags; // Should be editor only
+        FloatCurve = data.GetOrDefault<FRichCurve>(nameof(FloatCurve)) ?? new();
+    }
+}
 
-        public FAnimCurveBase() { }
+[StructFallback]
+public readonly struct FRawCurveTracks
+{
+    public readonly FFloatCurve[] FloatCurves = [];
 
-        public FAnimCurveBase(FStructFallback data)
-        {
-            CurveName = data.GetOrDefault<FName>(nameof(CurveName));
-            CurveTypeFlags = data.GetOrDefault<int>(nameof(CurveTypeFlags));
-        }
+    public FRawCurveTracks(FStructFallback data)
+    {
+        FloatCurves = data.GetOrDefault<FFloatCurve[]>(nameof(FloatCurves), []);
     }
 
-    [StructFallback]
-    public class FFloatCurve : FAnimCurveBase
+    public FRawCurveTracks(FFloatCurve[] floatCurves)
     {
-        public FRichCurve FloatCurve;
-
-        public FFloatCurve() { }
-
-        public FFloatCurve(FStructFallback data) : base(data)
-        {
-            FloatCurve = data.GetOrDefault<FRichCurve>(nameof(FloatCurve));
-        }
-    }
-
-    [StructFallback]
-    public readonly struct FRawCurveTracks
-    {
-        public readonly FFloatCurve[]? FloatCurves;
-
-        public FRawCurveTracks(FStructFallback data)
-        {
-            FloatCurves = data.GetOrDefault<FFloatCurve[]>(nameof(FloatCurves));
-        }
-
-        public FRawCurveTracks(FFloatCurve[] floatCurves)
-        {
-            FloatCurves = floatCurves;
-        }
+        FloatCurves = floatCurves;
     }
 }

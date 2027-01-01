@@ -1,6 +1,8 @@
+using System.Numerics;
 using CUE4Parse.UE4.Assets.Exports.Paper2D;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Objects.Core.Math;
+using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse_Conversion.Options;
 
 namespace CUE4Parse_Conversion.Textures.Paper2D;
@@ -34,22 +36,41 @@ public static class SpriteDecoder
             textureCache?[cacheKey] = sheet;
         }
 
-        if (sourceTexture.ImportedSize.X > 0)
-            scale = (float) sheet.Width / sourceTexture.ImportedSize.X;
+        var cookedSize = CookedSize(sourceTexture);
+        if (cookedSize.X > 0)
+            scale = (float) sheet.Width / cookedSize.X;
 
-        var decoded = sprite.Decode(sheet, sourceTexture.ImportedSize, out pivot);
+        var decoded = sprite.Decode(sheet, sourceTexture.ImportedSize, cookedSize, out pivot);
         ct.ThrowIfCancellationRequested();
         return decoded;
     }
 
+    // A texture can be padded to a power of two when it's cooked: it's larger than the imported one then, but its pixels are where they were
+    private static FIntPoint CookedSize(UTexture2D texture)
+    {
+        var size = texture.ImportedSize;
+        var mode = texture.GetOrDefault<FName>("PowerOfTwoMode").Text;
+        if (texture.GetOrDefault<bool>("bHDOverridePowerOfTwo")) // Delta Force has another one for PC
+            mode = texture.GetOrDefault<FName>("PowerOfTwoModeHD").Text;
+        if (size is not { X: > 0, Y: > 0 } || !mode.Contains("::PadTo", StringComparison.Ordinal))
+            return size;
+
+        var (x, y) = ((int) BitOperations.RoundUpToPowerOf2((uint) size.X), (int) BitOperations.RoundUpToPowerOf2((uint) size.Y));
+        return mode.EndsWith("PadToSquarePowerOfTwo", StringComparison.Ordinal) ? new FIntPoint(Math.Max(x, y), Math.Max(x, y)) : new FIntPoint(x, y);
+    }
+
+    public static CTexture Decode(this UPaperSprite sprite, CTexture sheet, FIntPoint importedSize, out FIntPoint pivot)
+        => sprite.Decode(sheet, importedSize, importedSize, out pivot);
+
     /// <summary>
     /// Cuts the sprite out of its decoded source texture. The baked rectangle and render data are in pixels of the
-    /// imported texture, which can be larger than the decoded mip.
+    /// imported texture, which can be larger than the decoded mip. The cooked size is the imported one with its padding, if any.
     /// </summary>
-    public static CTexture Decode(this UPaperSprite sprite, CTexture sheet, FIntPoint importedSize, out FIntPoint pivot)
+    public static CTexture Decode(this UPaperSprite sprite, CTexture sheet, FIntPoint importedSize, FIntPoint cookedSize, out FIntPoint pivot)
     {
         var (importedWidth, importedHeight) = importedSize is { X: > 0, Y: > 0 } ? (importedSize.X, importedSize.Y) : (sheet.Width, sheet.Height);
-        var (scaleX, scaleY) = ((float) sheet.Width / importedWidth, (float) sheet.Height / importedHeight);
+        var (cookedWidth, cookedHeight) = cookedSize is { X: > 0, Y: > 0 } ? (cookedSize.X, cookedSize.Y) : (importedWidth, importedHeight);
+        var (scaleX, scaleY) = ((float) sheet.Width / cookedWidth, (float) sheet.Height / cookedHeight);
 
         var (u, v) = (sprite.BakedSourceUV.X, sprite.BakedSourceUV.Y);
         var (w, h) = (sprite.BakedSourceDimension.X, sprite.BakedSourceDimension.Y);

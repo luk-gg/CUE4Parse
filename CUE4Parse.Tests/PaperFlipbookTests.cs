@@ -66,6 +66,28 @@ public class PaperFlipbookTests
         Assert.Equal(new FIntPoint(8, 8), pivot);
     }
 
+    [Theory]
+    [InlineData(16, 32, 1)]
+    [InlineData(8, 16, 2)]
+    public void SpritesAreCutFromPaddedTextures(int width, int height, int smaller)
+    {
+        // Imported with 16x20 pixels, padded to 16x32 when cooked
+        var sheet = CoordinateTexture(width, height);
+        var sprite = new UPaperSprite
+        {
+            BakedSourceUV = new FVector2D(4, 12),
+            BakedSourceDimension = new FVector2D(8, 8),
+            PixelsPerUnrealUnit = 2.56f,
+            BakedRenderData = RenderData(4, 12, 8, 8, 8, 16, 2.56f, 16, 20),
+        };
+
+        var decoded = sprite.Decode(sheet, new FIntPoint(16, 20), new FIntPoint(16, 32), out var pivot);
+
+        Assert.Equal((8 / smaller, 8 / smaller), (decoded.Width, decoded.Height));
+        Assert.Equal((4 / smaller, 12 / smaller), Pixel(decoded, 0, 0));
+        Assert.Equal(new FIntPoint(4 / smaller, 4 / smaller), pivot);
+    }
+
     [Fact]
     public void RotatedSpritesAreTurnedUpright()
     {

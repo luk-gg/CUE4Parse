@@ -72,7 +72,7 @@ public class FStaticMeshSection
         if (Ar.Game is GAME_ValorantSource) Ar.Position += 12;
         bAffectDistanceFieldLighting = Ar.Game >= GAME_UE5_1 && Ar.ReadBoolean();
         if (Ar.Game is GAME_RogueCompany or GAME_Grounded or GAME_Grounded2 or GAME_RacingMaster
-            or GAME_MetroAwakening or GAME_Avowed or GAME_OutlastTrials or GAME_OuterWorlds2 or GAME_LiesofP) Ar.Position += 4;
+            or GAME_MetroAwakening or GAME_Avowed or GAME_OutlastTrials or GAME_OuterWorlds2 or GAME_LiesofP or GAME_FateTrigger) Ar.Position += 4;
         if (Ar.Game is GAME_InfinityNikki)
         {
             CustomData = Ar.Read<int>();
